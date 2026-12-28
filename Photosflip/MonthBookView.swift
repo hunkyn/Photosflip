@@ -262,7 +262,7 @@ struct MonthBookView: View {
 
     private func coverPage(_ month: MonthGroup, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottomLeading) {
-            PhotoThumb(asset: month.cover, maxPixel: 1000)
+            PhotoThumb(asset: month.cover?.asset, maxPixel: 1000)
             LinearGradient(
                 colors: [.black.opacity(0.28), .clear, .black.opacity(0.22), .black.opacity(0.84)],
                 startPoint: .top,
@@ -362,7 +362,7 @@ struct DayTile: View {
     var body: some View {
         Button(action: onTap) {
             ZStack(alignment: .bottomLeading) {
-                PhotoThumb(asset: day.cover, maxPixel: 420)
+                PhotoThumb(asset: day.cover?.asset, maxPixel: 420)
                 LinearGradient(
                     colors: [.clear, .black.opacity(0.12), .black.opacity(0.8)],
                     startPoint: .top,

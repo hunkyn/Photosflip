@@ -231,7 +231,7 @@ struct YearRow: View {
                 .offset(x: 7, y: 2)
 
             ZStack {
-                PhotoThumb(asset: year.cover, maxPixel: 1100)
+                PhotoThumb(asset: year.cover?.asset, maxPixel: 1100)
                 LinearGradient(
                     colors: [.black.opacity(0.42), .clear, .black.opacity(0.1), .black.opacity(0.62)],
                     startPoint: .top,
