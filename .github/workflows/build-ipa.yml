@@ -110,6 +110,23 @@ jobs:
           fi
           gh release upload latest-ipa Photosflip.ipa --clobber
 
+      - name: Ensure a release exists for the app version
+        if: github.event_name != 'pull_request' && github.ref_type != 'tag' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Photosflip/Info.plist)"
+          TAG="v${VERSION}"
+          NOTES="Unsigned IPA for Photosflip ${TAG}. Built from ${GITHUB_SHA} on ${GITHUB_REF_NAME}."
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists. Updating its IPA."
+            gh release upload "${TAG}" Photosflip.ipa --clobber
+          else
+            echo "Creating release ${TAG} with tag ${TAG}."
+            gh release create "${TAG}" --target "${GITHUB_SHA}" --latest --title "Photosflip ${TAG}" --notes "${NOTES}" Photosflip.ipa
+          fi
+
       - name: Publish versioned release
         if: github.ref_type == 'tag'
         env:

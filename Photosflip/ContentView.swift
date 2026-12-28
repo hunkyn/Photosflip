@@ -3,10 +3,11 @@ import UIKit
 
 enum Route: Hashable {
     case months(yearID: Int)
+    case monthDays(yearID: Int, monthID: String)
     case day(yearID: Int, monthID: String, dayID: String)
 }
 
-/// Root of the app: Years -> Months (book) -> Days -> Photos.
+/// Root of the app: Years -> Book of months -> Days -> Photos.
 struct ContentView: View {
     @EnvironmentObject private var library: PhotoLibrary
     @Environment(\.scenePhase) private var scenePhase
@@ -52,9 +53,17 @@ struct ContentView: View {
         switch route {
         case .months(let yearID):
             if let year = library.year(id: yearID) {
-                MonthBookView(year: year) { month, day in
-                    Haptics.open()
-                    path.append(.day(yearID: yearID, monthID: month.id, dayID: day.id))
+                MonthBookView(year: year) { month in
+                    path.append(.monthDays(yearID: yearID, monthID: month.id))
+                }
+            } else {
+                MissingView()
+            }
+        case .monthDays(let yearID, let monthID):
+            if let year = library.year(id: yearID),
+               let month = library.month(yearID: yearID, monthID: monthID) {
+                MonthDaysView(year: year, month: month) { day in
+                    path.append(.day(yearID: yearID, monthID: monthID, dayID: day.id))
                 }
             } else {
                 MissingView()

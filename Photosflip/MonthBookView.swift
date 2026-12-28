@@ -1,45 +1,64 @@
 import SwiftUI
 
-/// Months of one year shown as an open book. Swipe or drag the book to turn
-/// the page. The left page shows the month cover photo; the right page shows
-/// a tile for each day that has photos. Tap a day tile to open that day.
+/// The months of one year shown as a real book. It starts closed with a
+/// cloth cover. Tap the cover to open it. Each page is one month. Drag the
+/// page across the spine, or use the arrows, to turn pages. The button on a
+/// page opens that month's list of days.
 struct MonthBookView: View {
     let year: YearGroup
-    let onSelectDay: (MonthGroup, DayGroup) -> Void
+    let onOpenDays: (MonthGroup) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var index: Int = 0
+    @State private var isOpen = false
+    @State private var isOpening = false
+    @State private var coverAngle: CGFloat = 0
+    @State private var index = 0
     @State private var drag: CGFloat = 0
     @State private var isTurning = false
 
     private var months: [MonthGroup] { year.months }
     private var palette: CardPalette { Theme.palette(for: year.year) }
-    private var currentMonth: MonthGroup? { month(at: index) }
+    private var safeIndex: Int { min(max(index, 0), max(months.count - 1, 0)) }
+    private var currentMonth: MonthGroup? { month(at: safeIndex) }
+
+    private var pageShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 8,
+            bottomLeadingRadius: 8,
+            bottomTrailingRadius: 22,
+            topTrailingRadius: 22,
+            style: .continuous
+        )
+    }
 
     private func month(at position: Int) -> MonthGroup? {
         months.indices.contains(position) ? months[position] : nil
     }
 
+    private func progress(width: CGFloat) -> CGFloat {
+        min(max(abs(drag) / max(width, 1), 0), 1)
+    }
+
     var body: some View {
         GeometryReader { geo in
-            let aspect: CGFloat = (geo.size.width >= 600 || geo.size.height < 460) ? 1.45 : 0.80
-            let maxWidth = min(geo.size.width - 24, 760)
-            let maxHeight = max(geo.size.height - 150, 170)
+            let aspect: CGFloat = 0.74
+            let maxWidth = min(geo.size.width - 40, 560)
+            let maxHeight = max(geo.size.height - 140, 190)
             let bookWidth = min(maxWidth, maxHeight * aspect)
             let bookHeight = bookWidth / aspect
 
             ZStack {
                 background
                 VStack(spacing: 0) {
-                    header
-                    Spacer(minLength: 6)
+                    header(width: bookWidth)
+                    Spacer(minLength: 8)
                     book(width: bookWidth, height: bookHeight)
                         .frame(width: bookWidth, height: bookHeight)
-                    Spacer(minLength: 6)
-                    footer
+                    Spacer(minLength: 8)
+                    footer(width: bookWidth)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -48,7 +67,7 @@ struct MonthBookView: View {
         .navigationBarBackButtonHidden(true)
     }
 
-    // MARK: - Chrome
+    // MARK: - Background
 
     private var background: some View {
         ZStack {
@@ -69,7 +88,9 @@ struct MonthBookView: View {
         .ignoresSafeArea()
     }
 
-    private var header: some View {
+    // MARK: - Chrome
+
+    private func header(width: CGFloat) -> some View {
         HStack(spacing: 12) {
             Button {
                 dismiss()
@@ -99,113 +120,163 @@ struct MonthBookView: View {
                     .foregroundStyle(.white.opacity(0.55))
             }
         }
-        .padding(.top, 8)
-        .frame(maxWidth: 760)
+        .padding(.top, 6)
+        .frame(maxWidth: max(width, 320))
+        .frame(height: 48)
     }
 
-    private var footer: some View {
-        HStack(spacing: 16) {
-            Button {
-                turn(to: index - 1)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(index > 0 ? Color.white : Color.white.opacity(0.25))
-                    .frame(width: 42, height: 42)
-                    .background(Circle().fill(Color.white.opacity(0.10)))
-            }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(index == 0)
-            .accessibilityLabel("Previous month")
+    @ViewBuilder
+    private func footer(width: CGFloat) -> some View {
+        if isOpen {
+            HStack(spacing: 16) {
+                Button {
+                    turn(to: safeIndex - 1, width: width)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(safeIndex > 0 ? Color.white : Color.white.opacity(0.25))
+                        .frame(width: 42, height: 42)
+                        .background(Circle().fill(Color.white.opacity(0.10)))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(safeIndex == 0)
+                .accessibilityLabel("Previous month")
 
-            VStack(spacing: 2) {
-                Text(currentMonth?.name ?? "")
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text("\(index + 1) of \(months.count)")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            .frame(minWidth: 110)
+                VStack(spacing: 2) {
+                    Text(currentMonth?.name ?? "")
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text("Page \(safeIndex + 1) of \(months.count)")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                .frame(minWidth: 120)
 
-            Button {
-                turn(to: index + 1)
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(index < months.count - 1 ? Color.white : Color.white.opacity(0.25))
-                    .frame(width: 42, height: 42)
-                    .background(Circle().fill(Color.white.opacity(0.10)))
+                Button {
+                    turn(to: safeIndex + 1, width: width)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(safeIndex < months.count - 1 ? Color.white : Color.white.opacity(0.25))
+                        .frame(width: 42, height: 42)
+                        .background(Circle().fill(Color.white.opacity(0.10)))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(safeIndex >= months.count - 1)
+                .accessibilityLabel("Next month")
             }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(index >= months.count - 1)
-            .accessibilityLabel("Next month")
+            .frame(height: 48)
+        } else {
+            Text("Drag the page across the spine to turn it")
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundStyle(.white.opacity(0.45))
+                .frame(height: 48)
         }
-        .padding(.top, 4)
-        .padding(.bottom, 6)
     }
 
     // MARK: - Book
 
-    private func progress(width: CGFloat) -> CGFloat {
-        min(max(abs(drag) / max(width, 1), 0), 1)
-    }
-
     private func book(width: CGFloat, height: CGFloat) -> some View {
         ZStack {
-            if drag < 0, let next = month(at: index + 1) {
-                spread(next, width: width, height: height)
-                    .opacity(0.92)
-            }
-            if let current = month(at: index) {
-                spread(current, width: width, height: height)
+            pageStack(width: width, height: height)
+
+            pages(width: width, height: height)
+                .allowsHitTesting(isOpen)
+
+            if !isOpen && coverAngle > -90 {
+                cover(width: width, height: height)
                     .rotation3DEffect(
-                        .degrees(drag < 0 ? -90 * progress(width: width) : 0),
+                        .degrees(coverAngle),
                         axis: (x: 0, y: 1, z: 0),
                         anchor: .leading,
-                        perspective: 0.45
+                        perspective: 0.42
                     )
-                    .shadow(color: .black.opacity(drag < 0 ? 0.5 : 0), radius: 16, x: 8, y: 6)
+                    .shadow(color: .black.opacity(0.55), radius: 18, x: 12, y: 12)
+                    .onTapGesture { openBook() }
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 18)
+                            .onEnded { value in
+                                if value.translation.width < -30 { openBook() }
+                            }
+                    )
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("Open the \(String(year.year)) book")
+                    .accessibilityHint("Shows the months of this year")
             }
-            if drag > 0, let previous = month(at: index - 1) {
-                spread(previous, width: width, height: height)
+        }
+        .frame(width: width, height: height)
+    }
+
+    private func pageStack(width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            pageShape
+                .fill(Theme.paperShade.opacity(0.85))
+                .frame(width: width - 8, height: height - 6)
+                .offset(x: 9, y: 5)
+            pageShape
+                .fill(Theme.paper.opacity(0.9))
+                .frame(width: width - 4, height: height - 3)
+                .offset(x: 5, y: 2.5)
+        }
+        .frame(width: width, height: height)
+    }
+
+    private func pages(width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            if drag < 0, let next = month(at: safeIndex + 1) {
+                page(next, position: safeIndex + 1, width: width, height: height)
+            }
+            if let current = currentMonth {
+                let angle = drag < 0 ? -180 * progress(width: width) : 0
+                page(current, position: safeIndex, width: width, height: height)
                     .rotation3DEffect(
-                        .degrees(-90 * (1 - progress(width: width))),
+                        .degrees(angle),
                         axis: (x: 0, y: 1, z: 0),
                         anchor: .leading,
-                        perspective: 0.45
+                        perspective: 0.42
                     )
-                    .shadow(color: .black.opacity(0.45), radius: 18, x: 10, y: 6)
+                    .opacity(angle <= -90 ? 0 : 1)
+                    .shadow(color: .black.opacity(drag < 0 ? 0.45 : 0), radius: 16, x: 8, y: 8)
+            }
+            if drag > 0, let previous = month(at: safeIndex - 1) {
+                let angle = -180 * (1 - progress(width: width))
+                page(previous, position: safeIndex - 1, width: width, height: height)
+                    .rotation3DEffect(
+                        .degrees(angle),
+                        axis: (x: 0, y: 1, z: 0),
+                        anchor: .leading,
+                        perspective: 0.42
+                    )
+                    .opacity(angle <= -90 ? 0 : 1)
+                    .shadow(color: .black.opacity(0.45), radius: 18, x: 10, y: 8)
             }
         }
         .frame(width: width, height: height)
         .contentShape(Rectangle())
         .simultaneousGesture(pageDrag(width: width))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(currentMonth?.title ?? "Month") book")
     }
 
     private func pageDrag(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 20)
             .onChanged { value in
-                guard !isTurning else { return }
+                guard isOpen, !isTurning else { return }
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
                 var proposed = value.translation.width
-                if (index == 0 && proposed > 0) || (index >= months.count - 1 && proposed < 0) {
+                if (safeIndex == 0 && proposed > 0) || (safeIndex >= months.count - 1 && proposed < 0) {
                     proposed *= 0.18
                 }
                 drag = proposed
             }
             .onEnded { value in
-                guard !isTurning else { return }
+                guard isOpen, !isTurning else { return }
                 guard drag != 0 else { return }
                 let translation = value.translation.width
                 let predicted = value.predictedEndTranslation.width
                 let threshold = width * 0.18
-                if drag < 0, (translation < -threshold || predicted < -threshold), index < months.count - 1 {
-                    finishTurn(to: index + 1, width: width)
-                } else if drag > 0, (translation > threshold || predicted > threshold), index > 0 {
-                    finishTurn(to: index - 1, width: width)
+                if drag < 0, (translation < -threshold || predicted < -threshold), safeIndex < months.count - 1 {
+                    finishTurn(to: safeIndex + 1, width: width)
+                } else if drag > 0, (translation > threshold || predicted > threshold), safeIndex > 0 {
+                    finishTurn(to: safeIndex - 1, width: width)
                 } else {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                         drag = 0
@@ -214,16 +285,31 @@ struct MonthBookView: View {
             }
     }
 
-    private func turn(to newIndex: Int) {
+    private func openBook() {
+        guard !isOpen, !isOpening else { return }
+        isOpening = true
+        Haptics.open()
+        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.6)
+        withAnimation(animation) {
+            coverAngle = -180
+        } completion: {
+            isOpen = true
+            isOpening = false
+            coverAngle = 0
+            Haptics.page()
+        }
+    }
+
+    private func turn(to newIndex: Int, width: CGFloat) {
         guard months.indices.contains(newIndex), !isTurning else { return }
-        finishTurn(to: newIndex, width: 400)
+        finishTurn(to: newIndex, width: width)
     }
 
     private func finishTurn(to newIndex: Int, width: CGFloat) {
         guard months.indices.contains(newIndex), !isTurning else { return }
         isTurning = true
-        let target: CGFloat = newIndex > index ? -width : width
-        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.3)
+        let target: CGFloat = newIndex > safeIndex ? -width : width
+        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.42)
         withAnimation(animation) {
             drag = target
         } completion: {
@@ -234,170 +320,173 @@ struct MonthBookView: View {
         }
     }
 
-    private func spread(_ month: MonthGroup, width: CGFloat, height: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            coverPage(month, width: width / 2, height: height)
-            dayPage(month, width: width / 2, height: height)
-        }
-        .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(spine(width: width, height: height))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-        )
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Theme.paperShade)
-                    .offset(x: 7, y: 7)
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color.white.opacity(0.5))
-                    .offset(x: 3.5, y: 3.5)
-            }
-        )
-        .shadow(color: .black.opacity(0.55), radius: 24, x: 0, y: 16)
-        .id(month.id)
-    }
+    // MARK: - Cover
 
-    private func coverPage(_ month: MonthGroup, width: CGFloat, height: CGFloat) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            PhotoThumb(asset: month.cover?.asset, maxPixel: 1000)
+    private func cover(width: CGFloat, height: CGFloat) -> some View {
+        let corner = width * 0.055
+        return ZStack {
             LinearGradient(
-                colors: [.black.opacity(0.28), .clear, .black.opacity(0.22), .black.opacity(0.84)],
-                startPoint: .top,
-                endPoint: .bottom
+                colors: [palette.back, palette.back.opacity(0.82), Color.black.opacity(0.55)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
             )
-            VStack(alignment: .leading, spacing: 4) {
-                Text(month.name)
-                    .font(.system(size: max(width * 0.17, 20), weight: .heavy, design: .serif))
+
+            // Cloth spine groove on the left.
+            HStack(spacing: 0) {
+                Rectangle()
+                    .fill(Color.black.opacity(0.18))
+                    .frame(width: width * 0.035)
+                Rectangle()
+                    .fill(Color.white.opacity(0.10))
+                    .frame(width: 1.5)
+                Spacer(minLength: 0)
+            }
+
+            // Inner embossed frame.
+            RoundedRectangle(cornerRadius: corner * 0.7, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5)
+                .padding(width * 0.08)
+
+            VStack(spacing: 10) {
+                Text("PHOTOSFLIP")
+                    .font(.system(size: max(width * 0.038, 11), weight: .heavy, design: .rounded))
+                    .tracking(3.5)
+                    .foregroundStyle(.white.opacity(0.72))
+                Spacer(minLength: 0)
+                Text(String(year.year))
+                    .font(.system(size: width * 0.24, weight: .bold, design: .serif))
                     .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 3)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.45)
-                Text("\(month.days.count) \(month.days.count == 1 ? "day" : "days") · \(Formatters.items(month.assets.count))")
-                    .font(.system(size: max(width * 0.07, 10), weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-            .padding(max(width * 0.085, 12))
-        }
-        .frame(width: width, height: height)
-        .clipped()
-    }
-
-    private func dayPage(_ month: MonthGroup, width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
-            Theme.paper
-            VStack(alignment: .leading, spacing: 8) {
+                    .minimumScaleFactor(0.5)
+                Rectangle()
+                    .fill(Color.white.opacity(0.5))
+                    .frame(width: width * 0.16, height: 1.5)
+                Text("\(months.count) \(months.count == 1 ? "month" : "months") · \(Formatters.memories(year.assets.count))")
+                    .font(.system(size: max(width * 0.04, 11), weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.82))
+                Spacer(minLength: 0)
                 HStack(spacing: 6) {
-                    Text("PICK A DAY")
-                        .font(.system(size: 11, weight: .heavy, design: .rounded))
-                        .tracking(1.4)
-                        .foregroundStyle(Theme.inkDim)
-                    Spacer(minLength: 4)
-                    Text("\(month.days.count) \(month.days.count == 1 ? "day" : "days")")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.inkDim)
-                        .lineLimit(1)
+                    Image(systemName: "hand.tap.fill")
+                        .font(.system(size: 12, weight: .bold))
+                    Text("Tap to open")
+                        .font(.system(size: max(width * 0.04, 12), weight: .bold, design: .rounded))
                 }
-                GeometryReader { grid in
-                    let spacing: CGFloat = grid.size.width >= 260 ? 10 : 7
-                    let columns = grid.size.width >= 260 ? 5 : 4
-                    let side = max((grid.size.width - CGFloat(columns - 1) * spacing) / CGFloat(columns), 20)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVGrid(
-                            columns: Array(repeating: GridItem(.fixed(side), spacing: spacing), count: columns),
-                            alignment: .leading,
-                            spacing: spacing
-                        ) {
-                            ForEach(month.days) { day in
-                                DayTile(day: day, side: side) {
-                                    Haptics.open()
-                                    onSelectDay(month, day)
-                                }
-                            }
-                        }
-                        .padding(.bottom, 4)
-                    }
-                }
+                .foregroundStyle(.white.opacity(0.88))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(Color.black.opacity(0.22)))
             }
-            .padding(.horizontal, max(width * 0.075, 10))
-            .padding(.top, height * 0.055)
-            .padding(.bottom, height * 0.04)
-
-            // Shade near the spine.
-            LinearGradient(colors: [.black.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(width: min(width * 0.1, 20))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .allowsHitTesting(false)
+            .padding(.vertical, height * 0.08)
+            .padding(.horizontal, width * 0.09)
         }
         .frame(width: width, height: height)
-        .clipped()
+        .clipShape(pageShape)
+        .overlay(pageShape.strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
     }
 
-    private func spine(width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
+    // MARK: - Page
+
+    private func page(_ month: MonthGroup, position: Int, width: CGFloat, height: CGFloat) -> some View {
+        let horizontal = width * 0.075
+        let top = height * 0.06
+        let bottom = height * 0.05
+        let photoHeight = height * 0.545
+        let titleFont = max(width * 0.145, 24)
+
+        return ZStack {
             LinearGradient(
-                colors: [.clear, .black.opacity(0.22), .black.opacity(0.32), .black.opacity(0.10), .clear],
+                colors: [
+                    Color(red: 0.985, green: 0.97, blue: 0.935),
+                    Color(red: 0.93, green: 0.90, blue: 0.84)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("MONTH \(String(format: "%02d", position + 1))")
+                        .font(.system(size: max(width * 0.033, 10), weight: .heavy, design: .rounded))
+                        .tracking(1.6)
+                        .foregroundStyle(Theme.inkDim)
+                    Spacer(minLength: 6)
+                    Text(String(month.year))
+                        .font(.system(size: max(width * 0.033, 10), weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.inkDim)
+                }
+
+                ZStack(alignment: .bottomLeading) {
+                    PhotoThumb(asset: month.cover?.asset, maxPixel: 1000)
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(0.12), .black.opacity(0.68)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(month.name)
+                            .font(.system(size: titleFont, weight: .bold, design: .serif))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.45)
+                        Text("\(month.days.count) \(month.days.count == 1 ? "day" : "days") · \(Formatters.items(month.assets.count))")
+                            .font(.system(size: max(width * 0.04, 11), weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.86))
+                            .lineLimit(1)
+                    }
+                    .padding(width * 0.065)
+                }
+                .frame(height: photoHeight)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: max(width * 0.045, 12), style: .continuous))
+                .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 6)
+                .padding(.top, height * 0.035)
+
+                Spacer(minLength: height * 0.02)
+
+                HStack(alignment: .center, spacing: 10) {
+                    Button {
+                        Haptics.open()
+                        onOpenDays(month)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text("View \(month.days.count) \(month.days.count == 1 ? "day" : "days")")
+                                .font(.system(size: max(width * 0.042, 13), weight: .bold, design: .rounded))
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: max(width * 0.036, 11), weight: .heavy))
+                        }
+                        .foregroundStyle(Theme.paper)
+                        .padding(.horizontal, width * 0.06)
+                        .padding(.vertical, max(height * 0.024, 10))
+                        .background(Capsule().fill(Theme.ink))
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel("View the days of \(month.title)")
+
+                    Spacer(minLength: 4)
+
+                    Text("\(position + 1) / \(months.count)")
+                        .font(.system(size: max(width * 0.037, 11), weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.inkDim)
+                }
+            }
+            .padding(.horizontal, horizontal)
+            .padding(.top, top)
+            .padding(.bottom, bottom)
+
+            // Shade at the spine.
+            LinearGradient(
+                colors: [.black.opacity(0.22), .black.opacity(0.06), .clear],
                 startPoint: .leading,
                 endPoint: .trailing
             )
-            .frame(width: 38)
-            Rectangle()
-                .fill(Color.white.opacity(0.12))
-                .frame(width: 1)
+            .frame(width: width * 0.085)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
         }
         .frame(width: width, height: height)
-        .allowsHitTesting(false)
-    }
-}
-
-/// A square day tile with the first photo of that day and the day number.
-struct DayTile: View {
-    let day: DayGroup
-    let side: CGFloat
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            ZStack(alignment: .bottomLeading) {
-                PhotoThumb(asset: day.cover?.asset, maxPixel: 420)
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.12), .black.opacity(0.8)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                VStack(alignment: .leading, spacing: -2) {
-                    Text(Theme.weekdayShort(day.date).uppercased())
-                        .font(.system(size: max(side * 0.19, 8), weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.82))
-                    Text(String(day.dayNumber))
-                        .font(.system(size: max(side * 0.38, 13), weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                }
-                .padding(side * 0.09)
-                .shadow(color: .black.opacity(0.45), radius: 2, x: 0, y: 1)
-
-                if day.hasVideo {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: max(side * 0.2, 8), weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: max(side * 0.34, 14), height: max(side * 0.34, 14))
-                        .background(Circle().fill(Color.black.opacity(0.45)))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .padding(side * 0.08)
-                }
-            }
-            .frame(width: side, height: side)
-            .clipShape(RoundedRectangle(cornerRadius: side * 0.2, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: side * 0.2, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.65), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.18), radius: 3, x: 0, y: 2)
-        }
-        .buttonStyle(PressableButtonStyle())
-        .accessibilityLabel("\(day.date.formatted(.dateTime.weekday(.wide).day().month(.wide))), \(Formatters.items(day.assets.count))")
+        .clipShape(pageShape)
+        .overlay(pageShape.strokeBorder(Theme.ink.opacity(0.08), lineWidth: 1))
+        .id(month.id)
     }
 }

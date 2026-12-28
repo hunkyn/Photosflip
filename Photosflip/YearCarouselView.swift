@@ -1,88 +1,100 @@
 import SwiftUI
 
-/// Vertical carousel of years. The centered year is highlighted.
-/// Tap a year to bring it to the center. Tap it again to open its months.
+/// Full-screen vertical carousel of years. The centered year is big and sharp.
+/// Neighbors above and below are smaller, dim, and blurred. Swipe up or down to
+/// move through the years. Tap the centered year to open its months.
 struct YearCarouselView: View {
     let years: [YearGroup]
     let isLimited: Bool
     let onOpenYear: (YearGroup) -> Void
 
-    @State private var selectedID: Int?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var index = 0
+    @State private var dragOffset: CGFloat = 0
+    @State private var lastNearest = 0
 
-    init(years: [YearGroup], isLimited: Bool, onOpenYear: @escaping (YearGroup) -> Void) {
-        self.years = years
-        self.isLimited = isLimited
-        self.onOpenYear = onOpenYear
-        _selectedID = State(initialValue: years.first?.id)
+    private var safeIndex: Int {
+        min(max(index, 0), max(years.count - 1, 0))
     }
 
-    private var selectedYear: YearGroup? {
-        years.first(where: { $0.id == selectedID }) ?? years.first
+    private func year(at position: Int) -> YearGroup? {
+        years.indices.contains(position) ? years[position] : nil
+    }
+
+    private func clampedNearest(_ visualIndex: CGFloat) -> Int {
+        let rounded = Int(visualIndex.rounded())
+        return min(max(rounded, 0), max(years.count - 1, 0))
     }
 
     var body: some View {
         GeometryReader { geo in
-            let rowHeight = min(max(geo.size.height * 0.36, 240), 380)
-            let margin = max((geo.size.height - rowHeight) / 2, 0)
+            let rowHeight = min(max(geo.size.height * 0.36, 240), 360)
+            let pitch = rowHeight * 0.92
             let contentWidth = min(geo.size.width, 700)
+            let visualIndex = CGFloat(safeIndex) - dragOffset / max(pitch, 1)
+            let nearest = clampedNearest(visualIndex)
 
             ZStack {
-                background
+                background(for: year(at: nearest))
 
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(spacing: 0) {
-                            ForEach(years) { year in
-                                Button {
-                                    handleTap(year, proxy: proxy)
-                                } label: {
-                                    YearRow(year: year, isSelected: selectedID == year.id)
-                                        .frame(height: rowHeight)
-                                        .frame(maxWidth: contentWidth)
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.plain)
-                                .id(year.id)
-                                .accessibilityLabel("Year \(year.year), \(year.assets.count) photos and videos")
-                                .accessibilityHint(selectedID == year.id ? "Opens the months of this year" : "Moves this year to the center")
-                            }
+                ZStack {
+                    ForEach(visiblePositions, id: \.self) { position in
+                        if let item = year(at: position) {
+                            row(
+                                item,
+                                position: position,
+                                visualIndex: visualIndex,
+                                rowHeight: rowHeight,
+                                contentWidth: contentWidth
+                            )
+                            .offset(y: (CGFloat(position) - visualIndex) * pitch)
+                            .zIndex(Double(20 - abs(CGFloat(position) - visualIndex)))
                         }
-                        .scrollTargetLayout()
                     }
-                    .scrollTargetBehavior(.viewAligned)
-                    .scrollPosition(id: $selectedID, anchor: .center)
-                    .contentMargins(.vertical, margin, for: .scrollContent)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .clipped()
+                .simultaneousGesture(wheelDrag(pitch: pitch))
                 .overlay(alignment: .top) { header }
-                .overlay(alignment: .bottom) { footer }
+                .overlay(alignment: .bottom) { footer(nearest: nearest) }
             }
         }
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private var background: some View {
+    private var visiblePositions: [Int] {
+        let lower = max(0, safeIndex - 3)
+        let upper = min(years.count - 1, safeIndex + 3)
+        guard lower <= upper else { return [] }
+        return Array(lower...upper)
+    }
+
+    // MARK: - Background
+
+    private func background(for year: YearGroup?) -> some View {
         ZStack {
             Color.black
             RadialGradient(
-                colors: [Color.white.opacity(0.08), .clear],
+                colors: [Color.white.opacity(0.07), .clear],
                 center: .top,
                 startRadius: 10,
                 endRadius: 420
             )
-            if let selected = selectedYear {
+            if let year {
                 RadialGradient(
-                    colors: [Theme.palette(for: selected.year).back.opacity(0.24), .clear],
-                    center: UnitPoint(x: 0.72, y: 0.5),
+                    colors: [Theme.palette(for: year.year).back.opacity(0.26), .clear],
+                    center: UnitPoint(x: 0.74, y: 0.5),
                     startRadius: 20,
-                    endRadius: 420
+                    endRadius: 430
                 )
-                .animation(.easeInOut(duration: 0.45), value: selected.id)
+                .animation(.easeInOut(duration: 0.35), value: year.id)
             }
         }
         .ignoresSafeArea()
     }
+
+    // MARK: - Header and footer
 
     private var header: some View {
         VStack(spacing: 2) {
@@ -108,9 +120,9 @@ struct YearCarouselView: View {
         .allowsHitTesting(false)
     }
 
-    private var footer: some View {
+    private func footer(nearest: Int) -> some View {
         VStack(spacing: 8) {
-            if let selected = selectedYear {
+            if let selected = year(at: nearest) {
                 Button {
                     Haptics.open()
                     onOpenYear(selected)
@@ -131,7 +143,7 @@ struct YearCarouselView: View {
             }
             Text(isLimited
                  ? "Showing selected photos only"
-                 : "Swipe to browse. Tap a year twice to open it.")
+                 : "Swipe up or down to browse. Tap the year to open it.")
                 .font(.system(size: 12, weight: .medium, design: .rounded))
                 .foregroundStyle(.white.opacity(0.45))
                 .multilineTextAlignment(.center)
@@ -150,129 +162,208 @@ struct YearCarouselView: View {
         )
     }
 
-    private func handleTap(_ year: YearGroup, proxy: ScrollViewProxy) {
-        if selectedID == year.id {
-            Haptics.open()
-            onOpenYear(year)
-            return
+    // MARK: - Rows
+
+    private func row(
+        _ year: YearGroup,
+        position: Int,
+        visualIndex: CGFloat,
+        rowHeight: CGFloat,
+        contentWidth: CGFloat
+    ) -> some View {
+        let relative = CGFloat(position) - visualIndex
+        let distance = abs(relative)
+        let focus = max(0, 1 - distance)
+        let opacity = max(0, 1 - max(0, distance - 0.25) * 0.55)
+        let blur = min(max(distance - 0.25, 0) * 1.7, 2.6)
+        let scale = 0.80 + 0.20 * focus
+
+        return Button {
+            handleTap(position)
+        } label: {
+            YearRow(year: year, focus: focus)
+                .frame(height: rowHeight)
+                .frame(maxWidth: contentWidth)
+                .frame(maxWidth: .infinity)
         }
-        Haptics.select()
-        if reduceMotion {
-            selectedID = year.id
-            proxy.scrollTo(year.id, anchor: .center)
+        .buttonStyle(.plain)
+        .scaleEffect(scale)
+        .opacity(opacity)
+        .blur(radius: blur)
+        .accessibilityLabel("Year \(year.year), \(year.assets.count) photos and videos")
+        .accessibilityHint(position == safeIndex ? "Opens the months of this year" : "Moves this year to the center")
+    }
+
+    // MARK: - Gestures
+
+    private func wheelDrag(pitch: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard years.count > 1 else { return }
+                var proposed = value.translation.height
+                let visual = CGFloat(safeIndex) - proposed / pitch
+                if visual < 0 {
+                    proposed = min(proposed, 0) * 0.32
+                } else if visual > CGFloat(years.count - 1) {
+                    proposed = max(proposed, 0) * 0.32
+                }
+                proposed = min(max(proposed, -pitch * 2), pitch * 2)
+                dragOffset = proposed
+
+                let nearest = clampedNearest(CGFloat(safeIndex) - proposed / pitch)
+                if nearest != lastNearest {
+                    lastNearest = nearest
+                    Haptics.select()
+                }
+            }
+            .onEnded { value in
+                guard years.count > 1 else {
+                    dragOffset = 0
+                    return
+                }
+                let projected = value.predictedEndTranslation.height
+                let projectedVisual = CGFloat(safeIndex) - projected / pitch
+                let lower = max(0, safeIndex - 2)
+                let upper = min(years.count - 1, safeIndex + 2)
+                var target = Int(projectedVisual.rounded())
+                target = min(max(target, lower), upper)
+                if abs(dragOffset) < pitch * 0.08 && abs(target - safeIndex) > 0 {
+                    target = safeIndex
+                }
+                if target != safeIndex {
+                    Haptics.select()
+                }
+                lastNearest = target
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
+                    index = target
+                    dragOffset = 0
+                }
+            }
+    }
+
+    private func handleTap(_ position: Int) {
+        guard years.indices.contains(position) else { return }
+        if position == safeIndex && abs(dragOffset) < 1 {
+            Haptics.open()
+            onOpenYear(years[position])
         } else {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) {
-                selectedID = year.id
-                proxy.scrollTo(year.id, anchor: .center)
+            Haptics.select()
+            lastNearest = position
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.84)) {
+                index = position
+                dragOffset = 0
             }
         }
     }
 }
 
-/// One row of the year carousel: a big year label and a tilted photo card
-/// with colored cards stacked behind it.
+/// One carousel item: the year label on the left and a tilted photo card
+/// with colored cards stacked behind it on the right.
 struct YearRow: View {
     let year: YearGroup
-    let isSelected: Bool
+    /// 1 when the row is centered, 0 for a neighbor.
+    let focus: CGFloat
 
     var body: some View {
         GeometryReader { geo in
+            let width = geo.size.width
+            let height = geo.size.height
             let palette = Theme.palette(for: year.year)
-            let cardHeight = geo.size.height * 0.82
-            let cardWidth = min(cardHeight * 0.84, geo.size.width * 0.56)
-            let cardSlot = cardWidth + 26
+            let cardHeight = height * 0.80
+            let cardWidth = min(cardHeight * 0.80, width * 0.50)
+            let cardSlot = cardWidth + 16
             let spacing: CGFloat = 10
-            let horizontal: CGFloat = 16
-            let labelWidth = max(geo.size.width - cardSlot - spacing - horizontal * 2, 56)
+            let horizontal: CGFloat = 22
+            let labelWidth = max(width - cardSlot - spacing - horizontal * 2, 70)
+            let yearFont = min(max(height * 0.155, 28), 46)
+            let focused = focus > 0.5
 
-            HStack(spacing: spacing) {
-                label
-                    .frame(width: labelWidth, alignment: .trailing)
-                card(palette: palette, width: cardWidth, height: cardHeight)
-                    .frame(width: cardSlot, height: geo.size.height)
+            HStack(alignment: .center, spacing: spacing) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 7) {
+                        if focused {
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: yearFont * 0.58, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                        Text(String(year.year))
+                            .font(.system(size: yearFont, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+                    }
+                    Text("\(year.months.count) \(year.months.count == 1 ? "month" : "months") · \(Formatters.memories(year.assets.count))")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.58))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .opacity(Double(focus))
+                }
+                .frame(width: labelWidth, alignment: .leading)
+                .layoutPriority(1)
+
+                Spacer(minLength: 0)
+
+                card(palette: palette, width: cardWidth, height: cardHeight, focused: focused)
+                    .frame(width: cardSlot, height: height)
             }
             .padding(.horizontal, horizontal)
-            .frame(width: geo.size.width, height: geo.size.height)
-            .scaleEffect(isSelected ? 1 : 0.88)
-            .opacity(isSelected ? 1 : 0.58)
-            .blur(radius: isSelected ? 0 : 1.2)
-            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: isSelected)
+            .frame(width: width, height: height)
         }
     }
 
-    private var label: some View {
-        HStack(spacing: 7) {
-            if isSelected {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 19, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .transition(.scale.combined(with: .opacity))
-            }
-            Text(String(year.year))
-                .font(.system(size: isSelected ? 31 : 26, weight: .heavy, design: .rounded))
-                .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.55))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-    }
-
-    private func card(palette: CardPalette, width: CGFloat, height: CGFloat) -> some View {
-        let corner = min(width, height) * 0.11
+    private func card(palette: CardPalette, width: CGFloat, height: CGFloat, focused: Bool) -> some View {
+        let corner = width * 0.115
         return ZStack {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
                 .fill(palette.back)
-                .frame(width: width * 0.96, height: height * 0.96)
+                .frame(width: width * 0.95, height: height * 0.95)
                 .rotationEffect(.degrees(8))
-                .offset(x: 13, y: 5)
+                .offset(x: 12, y: 5)
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(Color.white)
-                .frame(width: width * 0.97, height: height * 0.97)
+                .fill(Color(red: 0.98, green: 0.96, blue: 0.92))
+                .frame(width: width * 0.96, height: height * 0.96)
                 .rotationEffect(.degrees(4))
-                .offset(x: 7, y: 2)
+                .offset(x: 6, y: 2)
 
             ZStack {
                 PhotoThumb(asset: year.cover?.asset, maxPixel: 1100)
                 LinearGradient(
-                    colors: [.black.opacity(0.42), .clear, .black.opacity(0.1), .black.opacity(0.62)],
+                    colors: [.black.opacity(0.38), .clear, .black.opacity(0.05), .black.opacity(0.62)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
                 VStack {
                     Text(String(year.year))
-                        .font(.system(size: height * 0.2, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .shadow(color: .black.opacity(0.45), radius: 10, x: 0, y: 4)
-                        .padding(.top, height * 0.04)
+                        .font(.system(size: height * 0.19, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.94))
+                        .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 4)
+                        .padding(.top, height * 0.045)
                     Spacer()
-                    HStack(alignment: .bottom) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(year.assets.count)")
-                                .font(.system(size: height * 0.095, weight: .heavy, design: .rounded))
-                                .foregroundStyle(.white)
-                            Text(year.assets.count == 1 ? "memory" : "memories")
-                                .font(.system(size: height * 0.05, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.78))
-                        }
+                    HStack {
+                        Text(Formatters.memories(year.assets.count))
+                            .font(.system(size: max(height * 0.052, 10), weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.85))
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, width * 0.08)
-                    .padding(.bottom, height * 0.07)
+                    .padding(.horizontal, width * 0.085)
+                    .padding(.bottom, height * 0.065)
                 }
             }
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                    .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
             )
             .shadow(
-                color: palette.back.opacity(isSelected ? 0.42 : 0.15),
-                radius: isSelected ? 20 : 8,
+                color: palette.back.opacity(focused ? 0.45 : 0.15),
+                radius: focused ? 22 : 8,
                 x: 0,
                 y: 10
             )
-            .rotationEffect(.degrees(isSelected ? -5 : 2.5))
+            .rotationEffect(.degrees(focused ? -4.5 : 2.5))
         }
-        .frame(width: width + 26, height: height + 14)
+        .frame(width: width + 16, height: height + 14)
     }
 }

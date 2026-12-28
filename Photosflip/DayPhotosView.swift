@@ -75,7 +75,7 @@ struct DayPhotosView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .bold))
-                    Text(month.name)
+                    Text("Days")
                         .font(.system(size: 16, weight: .bold, design: .rounded))
                 }
                 .foregroundStyle(.white)
@@ -84,7 +84,7 @@ struct DayPhotosView: View {
                 .background(Capsule().fill(Color.white.opacity(0.12)))
             }
             .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel("Back to \(month.title)")
+            .accessibilityLabel("Back to the days of \(month.title)")
             Spacer()
         }
     }
