@@ -144,7 +144,7 @@ final class SwipeDownController: GestureInstallerController {
         return [recognizer]
     }
 
-    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else { return true }
         let velocity = pan.velocity(in: view)
         return velocity.y > 0 && velocity.y > abs(velocity.x) * 1.3
