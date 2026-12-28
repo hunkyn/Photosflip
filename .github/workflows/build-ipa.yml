@@ -1,0 +1,125 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Check version tag matches app version
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Photosflip/Info.plist)"
+          echo "Tag version: ${TAG_VERSION} / app version: ${APP_VERSION}"
+          test "$TAG_VERSION" = "$APP_VERSION" || {
+            echo "Tag ${GITHUB_REF_NAME} does not match CFBundleShortVersionString ${APP_VERSION} in project.yml"
+            exit 1
+          }
+
+      - name: Build app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Photosflip.xcodeproj \
+            -scheme Photosflip \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee xcodebuild.log
+
+      - name: Report compile errors
+        if: failure()
+        run: |
+          grep -E "error:|fatal error:" xcodebuild.log | sort -u | head -40 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/Photosflip.app"
+          test -d "$APP"
+          rm -rf Payload Photosflip.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry Photosflip.ipa Payload
+          ls -lh Photosflip.ipa
+          unzip -l Photosflip.ipa | grep -q "Payload/Photosflip.app/Photosflip" \
+            || { echo "Photosflip binary is missing from the IPA"; exit 1; }
+          ls "$APP"/AppIcon*.png >/dev/null 2>&1 \
+            || { echo "App icon is missing from the app bundle"; exit 1; }
+          echo "IPA is ready."
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Photosflip-unsigned-ipa
+          path: Photosflip.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          if-no-files-found: ignore
+
+      - name: Publish IPA to release "latest-ipa"
+        if: github.event_name != 'pull_request' && github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="Unsigned IPA from ${GITHUB_SHA} on ${GITHUB_REF_NAME}. Built $(date -u +%Y-%m-%dT%H:%MZ)."
+          if ! gh release view latest-ipa >/dev/null 2>&1; then
+            gh release create latest-ipa --prerelease --target "${GITHUB_SHA}" --title "Latest unsigned IPA" --notes "${NOTES}"
+          else
+            gh release edit latest-ipa --notes "${NOTES}"
+          fi
+          gh release upload latest-ipa Photosflip.ipa --clobber
+
+      - name: Publish versioned release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="Unsigned IPA for Photosflip ${TAG}. Built from ${GITHUB_SHA}."
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" Photosflip.ipa --clobber
+          else
+            gh release create "${TAG}" --verify-tag --latest --title "Photosflip ${TAG}" --notes "${NOTES}" Photosflip.ipa
+          fi
