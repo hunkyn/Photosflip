@@ -9,6 +9,8 @@ struct AssetViewerView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int
+    @State private var dragDown: CGFloat = 0
+    @State private var isZoomed = false
 
     init(day: DayGroup, startIndex: Int) {
         self.day = day
@@ -23,16 +25,46 @@ struct AssetViewerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            TabView(selection: $index) {
-                ForEach(Array(day.assets.enumerated()), id: \.element.id) { offset, item in
-                    AssetPage(asset: item.asset, isActive: offset == index)
+            ZStack {
+                TabView(selection: $index) {
+                    ForEach(Array(day.assets.enumerated()), id: \.element.id) { offset, item in
+                        AssetPage(asset: item.asset, isActive: offset == index) { zoomed in
+                            if offset == index {
+                                isZoomed = zoomed
+                            }
+                        }
                         .tag(offset)
+                    }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .ignoresSafeArea()
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .ignoresSafeArea()
+            .overlay(alignment: .top) { topBar }
+            .offset(y: dragDown)
+            .scaleEffect(1 - min(dragDown / 1600, 0.10))
         }
-        .overlay(alignment: .top) { topBar }
+        .background(
+            SwipeDownDismiss(
+                onChanged: { distance in
+                    guard !isZoomed else { return }
+                    dragDown = distance
+                },
+                onEnded: { distance, projected in
+                    guard !isZoomed else { return }
+                    if distance > 110 || projected > 320 {
+                        Haptics.page()
+                        dismiss()
+                    } else {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                            dragDown = 0
+                        }
+                    }
+                }
+            )
+        )
+        .onChange(of: index) { _, _ in
+            isZoomed = false
+        }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
@@ -78,13 +110,14 @@ struct AssetViewerView: View {
 struct AssetPage: View {
     let asset: PHAsset
     let isActive: Bool
+    let onZoomChanged: (Bool) -> Void
 
     var body: some View {
         Group {
             if asset.mediaType == .video {
                 VideoPage(asset: asset, isActive: isActive)
             } else {
-                ImagePage(asset: asset, isActive: isActive)
+                ImagePage(asset: asset, isActive: isActive, onZoomChanged: onZoomChanged)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -95,6 +128,7 @@ struct AssetPage: View {
 struct ImagePage: View {
     let asset: PHAsset
     let isActive: Bool
+    let onZoomChanged: (Bool) -> Void
 
     @EnvironmentObject private var library: PhotoLibrary
     @Environment(\.displayScale) private var displayScale
@@ -140,6 +174,12 @@ struct ImagePage: View {
             }
             .onChange(of: isActive) { _, active in
                 if !active { resetZoom() }
+            }
+            .onChange(of: scale > 1.01) { _, zoomed in
+                onZoomChanged(zoomed)
+            }
+            .onDisappear {
+                onZoomChanged(false)
             }
         }
     }

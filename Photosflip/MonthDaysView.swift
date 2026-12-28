@@ -61,6 +61,7 @@ struct MonthDaysView: View {
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
+        .edgeSwipeBack { dismiss() }
     }
 
     private func background(palette: CardPalette) -> some View {

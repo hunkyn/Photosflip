@@ -62,6 +62,7 @@ struct DayPhotosView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
+        .edgeSwipeBack { dismiss() }
         .fullScreenCover(item: $viewer) { target in
             AssetViewerView(day: target.day, startIndex: target.startIndex)
         }

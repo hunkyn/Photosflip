@@ -65,6 +65,7 @@ struct MonthBookView: View {
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
+        .edgeSwipeBack { dismiss() }
     }
 
     // MARK: - Background
@@ -264,6 +265,8 @@ struct MonthBookView: View {
         DragGesture(minimumDistance: 20)
             .onChanged { value in
                 guard isOpen, !isTurning else { return }
+                // Leave the left edge to the back swipe.
+                guard value.startLocation.x > 8 else { return }
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
                 var proposed = min(max(value.translation.width, -width), width)
                 if (safeIndex == 0 && proposed > 0) || (safeIndex >= months.count - 1 && proposed < 0) {
