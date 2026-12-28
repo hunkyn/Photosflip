@@ -134,9 +134,9 @@ struct YearCarouselView: View {
                 if let item = year(at: position) {
                     let r = CGFloat(position) - visualIndex
                     card(item, position: position, r: r, metrics: m)
-                        .zIndex(20 - abs(r))
+                        .zIndex(Double(20 - abs(r)))
                     label(item, position: position, r: r, metrics: m)
-                        .zIndex(30 - abs(r))
+                        .zIndex(Double(30 - abs(r)))
                 }
             }
         }
@@ -163,7 +163,7 @@ struct YearCarouselView: View {
         let scale = max(0.62, 1 - 0.13 * d)
         let turn = max(-36, min(36, r * 15))
         let tilt = max(-26, min(26, -r * 9))
-        let opacity = max(0, min(1, 1 - max(0, d - 0.6) * 0.40))
+        let opacity: CGFloat = max(0, min(1, 1 - max(0, d - 0.6) * 0.40))
         let blur = min(max(d - 0.7, 0) * 2.2, 4)
         let focus = max(0, 1 - d)
 
@@ -173,7 +173,7 @@ struct YearCarouselView: View {
             .scaleEffect(scale)
             .rotation3DEffect(.degrees(Double(tilt)), axis: (x: 1, y: 0, z: 0), perspective: 0.22)
             .rotationEffect(.degrees(Double(turn)))
-            .opacity(opacity)
+            .opacity(Double(opacity))
             .blur(radius: blur)
             .onTapGesture { handleTap(position) }
             .position(x: x, y: y)
@@ -211,7 +211,7 @@ struct YearCarouselView: View {
         .contentShape(Rectangle())
         .scaleEffect(scale)
         .rotationEffect(.degrees(Double(angle)))
-        .opacity(opacity)
+        .opacity(Double(opacity))
         .blur(radius: blur)
         .onTapGesture { handleTap(position) }
         .position(x: x, y: y)
