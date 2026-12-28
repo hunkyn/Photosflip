@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Full-screen vertical carousel of years. The centered year is big and sharp.
-/// Neighbors above and below are smaller, dim, and blurred. Swipe up or down to
-/// move through the years. Tap the centered year to open its months.
+/// Full-screen vertical carousel of years. The selected year always sits in
+/// the middle of the visible area between the header and the footer. Swipe up
+/// or down to move through the years. Tap the centered year to open it.
 struct YearCarouselView: View {
     let years: [YearGroup]
     let isLimited: Bool
@@ -10,64 +10,53 @@ struct YearCarouselView: View {
 
     @State private var index = 0
     @State private var dragOffset: CGFloat = 0
-    @State private var lastNearest = 0
+    @State private var nearestIndex = 0
 
     private var safeIndex: Int {
         min(max(index, 0), max(years.count - 1, 0))
+    }
+
+    private var safeNearest: Int {
+        min(max(nearestIndex, 0), max(years.count - 1, 0))
     }
 
     private func year(at position: Int) -> YearGroup? {
         years.indices.contains(position) ? years[position] : nil
     }
 
-    private func clampedNearest(_ visualIndex: CGFloat) -> Int {
-        let rounded = Int(visualIndex.rounded())
+    private func clampedIndex(_ visual: CGFloat) -> Int {
+        let rounded = Int(visual.rounded())
         return min(max(rounded, 0), max(years.count - 1, 0))
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let rowHeight = min(max(geo.size.height * 0.36, 240), 360)
-            let pitch = rowHeight * 0.92
-            let contentWidth = min(geo.size.width, 700)
-            let visualIndex = CGFloat(safeIndex) - dragOffset / max(pitch, 1)
-            let nearest = clampedNearest(visualIndex)
+        ZStack {
+            background(for: year(at: safeNearest))
 
-            ZStack {
-                background(for: year(at: nearest))
+            VStack(spacing: 0) {
+                header
 
-                ZStack {
-                    ForEach(visiblePositions, id: \.self) { position in
-                        if let item = year(at: position) {
-                            row(
-                                item,
-                                position: position,
-                                visualIndex: visualIndex,
-                                rowHeight: rowHeight,
-                                contentWidth: contentWidth
-                            )
-                            .offset(y: (CGFloat(position) - visualIndex) * pitch)
-                            .zIndex(Double(20 - abs(CGFloat(position) - visualIndex)))
-                        }
-                    }
+                GeometryReader { geo in
+                    carousel(size: geo.size)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .clipped()
-                .simultaneousGesture(wheelDrag(pitch: pitch))
-                .overlay(alignment: .top) { header }
-                .overlay(alignment: .bottom) { footer(nearest: nearest) }
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.07),
+                            .init(color: .black, location: 0.93),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+                footer(nearest: safeNearest)
             }
         }
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-    }
-
-    private var visiblePositions: [Int] {
-        let lower = max(0, safeIndex - 3)
-        let upper = min(years.count - 1, safeIndex + 3)
-        guard lower <= upper else { return [] }
-        return Array(lower...upper)
     }
 
     // MARK: - Background
@@ -106,17 +95,9 @@ struct YearCarouselView: View {
                 .font(.system(size: 28, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
         }
-        .padding(.top, 10)
-        .padding(.bottom, 28)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(
-                colors: [.black.opacity(0.94), .black.opacity(0.72), .clear],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .top)
-        )
         .allowsHitTesting(false)
     }
 
@@ -148,18 +129,48 @@ struct YearCarouselView: View {
                 .foregroundStyle(.white.opacity(0.45))
                 .multilineTextAlignment(.center)
         }
-        .padding(.top, 30)
+        .padding(.top, 12)
         .padding(.bottom, 8)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.78), .black.opacity(0.96)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .bottom)
-        )
+    }
+
+    // MARK: - Carousel
+
+    private func carousel(size: CGSize) -> some View {
+        let rowHeight = min(max(size.height * 0.54, 170), 300)
+        let pitch = max(rowHeight * 0.95, 1)
+        let contentWidth = min(size.width, 700)
+        let visualIndex = CGFloat(safeIndex) - dragOffset / pitch
+
+        return ZStack {
+            ForEach(visiblePositions, id: \.self) { position in
+                if let item = year(at: position) {
+                    row(
+                        item,
+                        position: position,
+                        visualIndex: visualIndex,
+                        rowHeight: rowHeight,
+                        contentWidth: contentWidth
+                    )
+                    .position(
+                        x: size.width / 2,
+                        y: size.height / 2 + (CGFloat(position) - visualIndex) * pitch
+                    )
+                    .zIndex(Double(20 - abs(CGFloat(position) - visualIndex)))
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .contentShape(Rectangle())
+        .simultaneousGesture(wheelDrag(pitch: pitch))
+    }
+
+    private var visiblePositions: [Int] {
+        let lower = max(0, safeIndex - 3)
+        let upper = min(years.count - 1, safeIndex + 3)
+        guard lower <= upper else { return [] }
+        return Array(lower...upper)
     }
 
     // MARK: - Rows
@@ -182,9 +193,7 @@ struct YearCarouselView: View {
             handleTap(position)
         } label: {
             YearRow(year: year, focus: focus)
-                .frame(height: rowHeight)
-                .frame(maxWidth: contentWidth)
-                .frame(maxWidth: .infinity)
+                .frame(width: contentWidth, height: rowHeight)
         }
         .buttonStyle(.plain)
         .scaleEffect(scale)
@@ -200,43 +209,43 @@ struct YearCarouselView: View {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
                 guard years.count > 1 else { return }
-                var proposed = value.translation.height
+                var proposed = min(max(value.translation.height, -pitch * 2), pitch * 2)
                 let visual = CGFloat(safeIndex) - proposed / pitch
                 if visual < 0 {
-                    proposed = min(proposed, 0) * 0.32
+                    proposed = max(proposed, 0) * 0.30
                 } else if visual > CGFloat(years.count - 1) {
-                    proposed = max(proposed, 0) * 0.32
+                    proposed = min(proposed, 0) * 0.30
                 }
-                proposed = min(max(proposed, -pitch * 2), pitch * 2)
                 dragOffset = proposed
 
-                let nearest = clampedNearest(CGFloat(safeIndex) - proposed / pitch)
-                if nearest != lastNearest {
-                    lastNearest = nearest
+                let nearest = clampedIndex(CGFloat(safeIndex) - proposed / pitch)
+                if nearest != nearestIndex {
+                    nearestIndex = nearest
                     Haptics.select()
                 }
             }
             .onEnded { value in
                 guard years.count > 1 else {
                     dragOffset = 0
+                    nearestIndex = safeIndex
                     return
                 }
-                let projected = value.predictedEndTranslation.height
+                let projected = min(max(value.predictedEndTranslation.height, -pitch * 4), pitch * 4)
                 let projectedVisual = CGFloat(safeIndex) - projected / pitch
                 let lower = max(0, safeIndex - 2)
                 let upper = min(years.count - 1, safeIndex + 2)
                 var target = Int(projectedVisual.rounded())
                 target = min(max(target, lower), upper)
-                if abs(dragOffset) < pitch * 0.08 && abs(target - safeIndex) > 0 {
+                if abs(dragOffset) < pitch * 0.08 && target != safeIndex {
                     target = safeIndex
                 }
                 if target != safeIndex {
                     Haptics.select()
                 }
-                lastNearest = target
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
                     index = target
                     dragOffset = 0
+                    nearestIndex = target
                 }
             }
     }
@@ -248,10 +257,10 @@ struct YearCarouselView: View {
             onOpenYear(years[position])
         } else {
             Haptics.select()
-            lastNearest = position
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.84)) {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
                 index = position
                 dragOffset = 0
+                nearestIndex = position
             }
         }
     }
@@ -270,12 +279,12 @@ struct YearRow: View {
             let height = geo.size.height
             let palette = Theme.palette(for: year.year)
             let cardHeight = height * 0.80
-            let cardWidth = min(cardHeight * 0.80, width * 0.50)
+            let cardWidth = min(cardHeight * 0.78, width * 0.46)
             let cardSlot = cardWidth + 16
             let spacing: CGFloat = 10
-            let horizontal: CGFloat = 22
+            let horizontal: CGFloat = 20
             let labelWidth = max(width - cardSlot - spacing - horizontal * 2, 70)
-            let yearFont = min(max(height * 0.155, 28), 46)
+            let yearFont = min(max(height * 0.145, 28), 42)
             let focused = focus > 0.5
 
             HStack(alignment: .center, spacing: spacing) {

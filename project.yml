@@ -22,8 +22,8 @@ targets:
       path: Photosflip/Info.plist
       properties:
         CFBundleDisplayName: Photosflip
-        CFBundleShortVersionString: "0.2.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.3.0"
+        CFBundleVersion: "3"
         CFBundleIconName: AppIcon
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}

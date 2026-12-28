@@ -51,7 +51,7 @@ struct MonthBookView: View {
             ZStack {
                 background
                 VStack(spacing: 0) {
-                    header(width: bookWidth)
+                    header
                     Spacer(minLength: 8)
                     book(width: bookWidth, height: bookHeight)
                         .frame(width: bookWidth, height: bookHeight)
@@ -90,7 +90,7 @@ struct MonthBookView: View {
 
     // MARK: - Chrome
 
-    private func header(width: CGFloat) -> some View {
+    private var header: some View {
         HStack(spacing: 12) {
             Button {
                 dismiss()
@@ -121,7 +121,7 @@ struct MonthBookView: View {
             }
         }
         .padding(.top, 6)
-        .frame(maxWidth: max(width, 320))
+        .frame(maxWidth: .infinity)
         .frame(height: 48)
     }
 
@@ -181,7 +181,7 @@ struct MonthBookView: View {
             pageStack(width: width, height: height)
 
             pages(width: width, height: height)
-                .allowsHitTesting(isOpen)
+                .allowsHitTesting(isOpen && !isTurning)
 
             if !isOpen && coverAngle > -90 {
                 cover(width: width, height: height)
@@ -191,6 +191,8 @@ struct MonthBookView: View {
                         anchor: .leading,
                         perspective: 0.42
                     )
+                    .frame(width: width, height: height)
+                    .clipped()
                     .shadow(color: .black.opacity(0.55), radius: 18, x: 12, y: 12)
                     .onTapGesture { openBook() }
                     .simultaneousGesture(
@@ -222,12 +224,13 @@ struct MonthBookView: View {
     }
 
     private func pages(width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
+        let p = progress(width: width)
+        return ZStack {
             if drag < 0, let next = month(at: safeIndex + 1) {
                 page(next, position: safeIndex + 1, width: width, height: height)
             }
             if let current = currentMonth {
-                let angle = drag < 0 ? -180 * progress(width: width) : 0
+                let angle: CGFloat = drag < 0 ? -180 * p : 0
                 page(current, position: safeIndex, width: width, height: height)
                     .rotation3DEffect(
                         .degrees(angle),
@@ -236,10 +239,10 @@ struct MonthBookView: View {
                         perspective: 0.42
                     )
                     .opacity(angle <= -90 ? 0 : 1)
-                    .shadow(color: .black.opacity(drag < 0 ? 0.45 : 0), radius: 16, x: 8, y: 8)
+                    .shadow(color: .black.opacity(drag < 0 ? 0.45 * (1 - p) : 0), radius: 16, x: 8, y: 8)
             }
             if drag > 0, let previous = month(at: safeIndex - 1) {
-                let angle = -180 * (1 - progress(width: width))
+                let angle: CGFloat = -180 * (1 - p)
                 page(previous, position: safeIndex - 1, width: width, height: height)
                     .rotation3DEffect(
                         .degrees(angle),
@@ -248,10 +251,11 @@ struct MonthBookView: View {
                         perspective: 0.42
                     )
                     .opacity(angle <= -90 ? 0 : 1)
-                    .shadow(color: .black.opacity(0.45), radius: 18, x: 10, y: 8)
+                    .shadow(color: .black.opacity(0.45 * (1 - p)), radius: 18, x: 10, y: 8)
             }
         }
         .frame(width: width, height: height)
+        .clipped()
         .contentShape(Rectangle())
         .simultaneousGesture(pageDrag(width: width))
     }
@@ -261,7 +265,7 @@ struct MonthBookView: View {
             .onChanged { value in
                 guard isOpen, !isTurning else { return }
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                var proposed = value.translation.width
+                var proposed = min(max(value.translation.width, -width), width)
                 if (safeIndex == 0 && proposed > 0) || (safeIndex >= months.count - 1 && proposed < 0) {
                     proposed *= 0.18
                 }
@@ -289,8 +293,14 @@ struct MonthBookView: View {
         guard !isOpen, !isOpening else { return }
         isOpening = true
         Haptics.open()
-        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.6)
-        withAnimation(animation) {
+        if reduceMotion {
+            isOpen = true
+            isOpening = false
+            coverAngle = 0
+            Haptics.page()
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.6)) {
             coverAngle = -180
         } completion: {
             isOpen = true
@@ -308,13 +318,23 @@ struct MonthBookView: View {
     private func finishTurn(to newIndex: Int, width: CGFloat) {
         guard months.indices.contains(newIndex), !isTurning else { return }
         isTurning = true
-        let target: CGFloat = newIndex > safeIndex ? -width : width
-        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.42)
-        withAnimation(animation) {
-            drag = target
-        } completion: {
+        if reduceMotion {
             index = newIndex
             drag = 0
+            isTurning = false
+            Haptics.page()
+            return
+        }
+        let target: CGFloat = newIndex > safeIndex ? -width : width
+        withAnimation(.easeInOut(duration: 0.4)) {
+            drag = target
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                index = newIndex
+                drag = 0
+            }
             isTurning = false
             Haptics.page()
         }
