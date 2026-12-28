@@ -2,11 +2,11 @@
 
 A personal photo and video browser for iPhone and iPad. It reads your Photos library directly. No account, no server, no extra connection.
 
-Status: version 0.3.0. See the flow below.
+Status: version 0.4.0. See the flow below.
 
 ## How it works
 
-1. **Years** — a vertical wheel carousel. One year fills the center: the year and its stats on the left, a tilted photo card with colored cards behind it on the right. Neighbors above and below are smaller, dim, and blurred. Swipe up or down, or tap a neighbor, to move through the years. Tap the centered year (or **Open**) to go in.
+1. **Years** — a vertical wheel carousel. The selected year sits at the center of the screen: a play mark and the year label on the left, and its photo card on the right. Years above and below ride on a curved wheel: they move along an arc that bends left, tilt, shrink, and fade into black. The labels ride on a tighter inner arc. Swipe up or down to turn the wheel, or tap a year to bring it to the center. Tap the centered year to open it.
 2. **Book of months** — the year opens as a closed book with a cloth cover. Tap the cover (or drag it left) to open the book. Each page is one month: month name, cover photo, and counts. Drag the page across the spine, or use the arrows, to turn pages. The **View N days** button on a page opens that month's days.
 3. **Days** — each day is a wide photo banner with the weekday, big day number, item count, and a video mark. Tap a banner to see that day's photos and videos in a grid. Video cells show their length. Live Photos show a badge.
 4. **Viewer** — tap a photo or video to open it full screen. Swipe between items. Videos play and loop. Pinch or double-tap a photo to zoom, then drag to pan.
@@ -16,7 +16,7 @@ It uses only your local Photos library through Apple's PhotoKit. Photos in iClou
 ## Download the unsigned IPA
 
 - Direct link (always the newest build of any branch): [Photosflip.ipa](https://github.com/hunkyn/Photosflip/releases/download/latest-ipa/Photosflip.ipa). The release is called `latest-ipa` on the Releases page.
-- Versioned releases: each app version gets its own release and tag (for example `v0.3.0`). A push to `main` creates the release and tag automatically when the version in `project.yml` is new. A manual tag `vX.Y.Z` also makes a release. Download `Photosflip.ipa` from the [Releases](https://github.com/hunkyn/Photosflip/releases) page.
+- Versioned releases: each app version gets its own release and tag (for example `v0.4.0`). A push to `main` creates the release and tag automatically when the version in `project.yml` is new. A manual tag `vX.Y.Z` also makes a release. Download `Photosflip.ipa` from the [Releases](https://github.com/hunkyn/Photosflip/releases) page.
 - Per run: open the latest green run of the "Build unsigned IPA" workflow under Actions, then download the artifact `Photosflip-unsigned-ipa` and unzip it.
 
 The IPA is unsigned. Sign it with your own tool before you install it.
